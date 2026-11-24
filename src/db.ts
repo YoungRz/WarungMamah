@@ -2,9 +2,13 @@ import mysql from 'mysql2/promise';
 import fs from 'fs';
 import { config } from './config';
 
-const ca = config.db.caPath.includes('BEGIN CERTIFICATE')
-  ? config.db.caPath.trim()
-  : fs.readFileSync(config.db.caPath);
+const caPath = config.db.caPath?.trim();
+
+const ca = caPath
+  ? caPath.includes('BEGIN CERTIFICATE')
+    ? caPath
+    : fs.readFileSync(caPath)
+  : undefined;
 
 export const pool = mysql.createPool({
   host: config.db.host,
@@ -12,7 +16,7 @@ export const pool = mysql.createPool({
   user: config.db.user,
   password: config.db.password,
   database: config.db.database,
-  ssl: { ca },
+  ...(ca ? { ssl: { ca } } : {}),
   waitForConnections: true,
   connectionLimit: 10,
   decimalNumbers: true,

@@ -7,7 +7,7 @@ const wajib = (key: string): string => {
 };
 
 export const config = {
-  port: Number(process.env.PORT ?? 3000),
+  port: Number(process.env.PORT) || 3000,
   jwtSecret: wajib('JWT_SECRET'),
   db: {
     host: wajib('DB_HOST'),

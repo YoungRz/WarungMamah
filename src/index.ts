@@ -13,6 +13,8 @@ import laporanRoutes from './routes/laporan';
 
 const app = express();
 
+port: Number(process.env.PORT) || 3000,
+
 app.use(cors());
 app.use(express.json());
 app.use('/uploads', express.static(UPLOAD_DIR));
