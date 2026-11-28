@@ -15,14 +15,22 @@ class MenuItem {
     this.gambarUrl,
   });
 
-  factory MenuItem.fromJson(Map<String, dynamic> j) => MenuItem(
-        id: j['id_menu'],
-        nama: j['nama_menu'],
-        namaKategori: j['nama_kategori'] ?? '',
-        deskripsi: j['deskripsi'],
-        gambarUrl: j['gambar_url'],
-        // harga bisa datang sebagai angka atau string, dua-duanya aman
-        harga: double.tryParse(j['harga'].toString()) ?? 0,
-        tersedia: j['is_tersedia'] == true || j['is_tersedia'] == 1,
-      );
+  factory MenuItem.fromJson(Map<String, dynamic> j) {
+    final rawId = j['id_menu'];
+    final parsedId = rawId is int
+        ? rawId
+        : int.tryParse(rawId?.toString() ?? '') ?? 0;
+
+    return MenuItem(
+      id: parsedId,
+      nama: j['nama_menu']?.toString() ?? '',
+      namaKategori: j['nama_kategori']?.toString() ?? '',
+      deskripsi: j['deskripsi']?.toString(),
+      gambarUrl: j['gambar_url']?.toString(),
+      harga: double.tryParse(j['harga']?.toString() ?? '') ?? 0,
+      tersedia: j['is_tersedia'] == true ||
+          j['is_tersedia'] == 1 ||
+          j['is_tersedia']?.toString() == '1',
+    );
+  }
 }

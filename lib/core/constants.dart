@@ -1,3 +1,3 @@
 class AppConfig {
-  static const baseUrl = 'http://10.0.2.2:3000';
+  static const baseUrl = 'https://z8w7m291-3000.asse.devtunnels.ms';
 }
