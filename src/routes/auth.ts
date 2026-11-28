@@ -2,96 +2,196 @@ import { Router } from 'express';
 import { z } from 'zod';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { RowDataPacket } from 'mysql2/promise';
-import { pool } from '../db';
+import { RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { config } from '../config';
+import { pool } from '../db';
 import { authenticate } from '../middleware/auth';
 import { validate } from '../middleware/validate';
+import { upload, hapusFile } from '../middleware/upload';
 import { AppError, asyncHandler, ok } from '../utils';
 
 const router = Router();
-
-// strict: kalo ada yang nyelipin "role" di body, ditolak 400. Register publik = pembeli doang.
-const registerSchema = z.object({
-  nama: z.string().trim().min(2).max(100),
-  gender: z.enum(['laki-laki', 'perempuan']),
-  lokasi_sekitar: z.string().trim().min(3).max(255),
-  email: z.string().trim().toLowerCase().email(),
-  password: z.string().min(6, 'Password minimal 6 karakter').max(72),
-}).strict();
 
 const loginSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
   password: z.string().min(1),
 });
 
-const profilSchema = z.object({
-  nama: z.string().trim().min(2).max(100),
-  gender: z.enum(['laki-laki', 'perempuan']),
-  lokasi_sekitar: z.string().trim().min(3).max(255),
+const registerSchema = z.object({
+  nama: z.string().trim().min(2, 'Nama minimal 2 karakter').max(120),
+  email: z.string().trim().toLowerCase().email('Format email tidak valid'),
+  password: z.string().min(6, 'Password minimal 6 karakter').max(128),
+  gender: z.string().trim().max(30).optional().nullable(),
+  lokasi_sekitar: z.string().trim().max(150).optional().nullable(),
 });
 
-const passwordSchema = z.object({
-  password_lama: z.string().min(1),
-  password_baru: z.string().min(6, 'Password minimal 6 karakter').max(72),
+const formatUser = (user: RowDataPacket) => ({
+  id: user.id,
+  nama: user.nama,
+  email: user.email,
+  role: user.role,
+  gender: user.gender ?? null,
+  lokasi_sekitar: user.lokasi_sekitar ?? null,
+  foto_url: user.foto_url ?? null,
 });
 
-router.post('/register', validate(registerSchema), asyncHandler(async (req, res) => {
-  const { nama, gender, lokasi_sekitar, email, password } = req.body;
+router.post(
+  '/register',
+  validate(registerSchema),
+  asyncHandler(async (req, res) => {
+    const { nama, email, password, gender, lokasi_sekitar } = req.body;
 
-  const [ada] = await pool.query<RowDataPacket[]>('SELECT id FROM users WHERE email = ?', [email]);
-  if (ada.length > 0) throw new AppError(409, 'Email sudah terdaftar');
+    const [existing] = await pool.query<RowDataPacket[]>(
+      'SELECT id FROM users WHERE email = ? LIMIT 1',
+      [email]
+    );
 
-  const hash = await bcrypt.hash(password, 10);
-  await pool.query(
-    "INSERT INTO users (nama, gender, lokasi_sekitar, email, password, role) VALUES (?,?,?,?,?,'pembeli')",
-    [nama, gender, lokasi_sekitar, email, hash]
-  );
-  ok(res, null, 'Registrasi berhasil, silakan login', 201);
-}));
+    if (existing.length > 0) {
+      throw new AppError(409, 'Email sudah terdaftar');
+    }
 
-router.post('/login', validate(loginSchema), asyncHandler(async (req, res) => {
-  const { email, password } = req.body;
+    const hashedPassword = await bcrypt.hash(password, 10);
+    const roleDefault = 'pembeli';
 
-  const [rows] = await pool.query<RowDataPacket[]>(
-    'SELECT id, nama, gender, lokasi_sekitar, email, password, role, is_active FROM users WHERE email = ?',
-    [email]
-  );
-  const user = rows[0];
-  if (!user || !(await bcrypt.compare(password, user.password))) {
-    throw new AppError(401, 'Email atau password salah');
-  }
-  if (!user.is_active) throw new AppError(403, 'Akun kamu dinonaktifkan, hubungi pemilik');
+    const [result] = await pool.query<ResultSetHeader>(
+      `INSERT INTO users (nama, email, password, role, gender, lokasi_sekitar)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        nama,
+        email,
+        hashedPassword,
+        roleDefault,
+        gender && gender.length > 0 ? gender : null,
+        lokasi_sekitar && lokasi_sekitar.length > 0 ? lokasi_sekitar : null,
+      ]
+    );
 
-  const token = jwt.sign({ id: user.id, role: user.role }, config.jwtSecret, { expiresIn: '7d' });
-  const { password: _pw, ...dataUser } = user;
-  ok(res, { token, user: dataUser }, 'Login berhasil');
-}));
+    const [rows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM users WHERE id = ? LIMIT 1',
+      [result.insertId]
+    );
 
-router.get('/me', authenticate, asyncHandler(async (req, res) => {
-  const [rows] = await pool.query<RowDataPacket[]>(
-    'SELECT id, nama, gender, lokasi_sekitar, email, role, created_at FROM users WHERE id = ?',
-    [req.user!.id]
-  );
-  ok(res, rows[0]);
-}));
+    const user = rows[0];
+    const token = jwt.sign(
+      { id: user.id, role: user.role },
+      config.jwtSecret,
+      { expiresIn: '7d' }
+    );
 
-router.put('/me', authenticate, validate(profilSchema), asyncHandler(async (req, res) => {
-  const { nama, gender, lokasi_sekitar } = req.body;
-  await pool.query('UPDATE users SET nama = ?, gender = ?, lokasi_sekitar = ? WHERE id = ?', [
-    nama, gender, lokasi_sekitar, req.user!.id,
-  ]);
-  ok(res, null, 'Profil berhasil diperbarui');
-}));
+    ok(
+      res,
+      {
+        token,
+        user: formatUser(user),
+      },
+      'Registrasi berhasil',
+      201
+    );
+  })
+);
 
-router.put('/password', authenticate, validate(passwordSchema), asyncHandler(async (req, res) => {
-  const [rows] = await pool.query<RowDataPacket[]>('SELECT password FROM users WHERE id = ?', [req.user!.id]);
-  if (!(await bcrypt.compare(req.body.password_lama, rows[0].password))) {
-    throw new AppError(400, 'Password lama salah');
-  }
-  const hash = await bcrypt.hash(req.body.password_baru, 10);
-  await pool.query('UPDATE users SET password = ? WHERE id = ?', [hash, req.user!.id]);
-  ok(res, null, 'Password berhasil diganti');
-}));
+router.post(
+  '/login',
+  validate(loginSchema),
+  asyncHandler(async (req, res) => {
+    const { email, password } = req.body;
+
+    const [rows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM users WHERE email = ? LIMIT 1',
+      [email]
+    );
+
+    if (rows.length === 0) {
+      throw new AppError(401, 'Email atau password salah');
+    }
+
+    const user = rows[0];
+    if (user.is_active !== undefined && !user.is_active) {
+      throw new AppError(401, 'Akun sudah dinonaktifkan');
+    }
+
+    const cocok = await bcrypt.compare(password, String(user.password));
+    if (!cocok) {
+      throw new AppError(401, 'Email atau password salah');
+    }
+
+    const token = jwt.sign(
+      { id: user.id, role: user.role },
+      config.jwtSecret,
+      { expiresIn: '7d' }
+    );
+
+    ok(
+      res,
+      {
+        token,
+        user: formatUser(user),
+      },
+      'Login berhasil'
+    );
+  })
+);
+
+router.put(
+  '/profile',
+  authenticate,
+  upload.single('foto'),
+  asyncHandler(async (req, res) => {
+    const userId = req.user!.id;
+    const nama = typeof req.body?.nama === 'string' ? req.body.nama.trim() : '';
+
+    try {
+      if (!req.file && !nama) {
+        throw new AppError(400, 'Tidak ada data profil yang diperbarui');
+      }
+
+      const [existingRows] = await pool.query<RowDataPacket[]>(
+        'SELECT * FROM users WHERE id = ? LIMIT 1',
+        [userId]
+      );
+      if (existingRows.length === 0) {
+        throw new AppError(404, 'User tidak ditemukan');
+      }
+
+      const fotoLama = existingRows[0]?.foto_url as string | undefined;
+
+      if (req.file) {
+        const fotoUrl = `/uploads/${req.file.filename}`;
+        if (nama) {
+          await pool.query<ResultSetHeader>(
+            'UPDATE users SET nama = ?, foto_url = ? WHERE id = ?',
+            [nama, fotoUrl, userId]
+          );
+        } else {
+          await pool.query<ResultSetHeader>(
+            'UPDATE users SET foto_url = ? WHERE id = ?',
+            [fotoUrl, userId]
+          );
+        }
+
+        if (fotoLama && fotoLama.startsWith('/uploads/')) {
+          hapusFile(fotoLama.replace('/uploads/', ''));
+        }
+      } else if (nama) {
+        await pool.query<ResultSetHeader>(
+          'UPDATE users SET nama = ? WHERE id = ?',
+          [nama, userId]
+        );
+      }
+
+      const [rows] = await pool.query<RowDataPacket[]>(
+        'SELECT * FROM users WHERE id = ? LIMIT 1',
+        [userId]
+      );
+
+      ok(res, formatUser(rows[0]), 'Profil berhasil diperbarui');
+    } catch (err) {
+      if (req.file) {
+        hapusFile(req.file.filename);
+      }
+      throw err;
+    }
+  })
+);
 
 export default router;

@@ -16,7 +16,10 @@ export const pool = mysql.createPool({
   user: config.db.user,
   password: config.db.password,
   database: config.db.database,
-  ...(ca ? { ssl: { ca } } : {}),
+  ssl: {
+    ...(ca ? { ca } : {}),
+    rejectUnauthorized: false,
+  },
   waitForConnections: true,
   connectionLimit: 10,
   decimalNumbers: true,

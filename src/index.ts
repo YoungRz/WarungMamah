@@ -13,13 +13,13 @@ import laporanRoutes from './routes/laporan';
 
 const app = express();
 
-port: Number(process.env.PORT) || 3000,
-
 app.use(cors());
 app.use(express.json());
 app.use('/uploads', express.static(UPLOAD_DIR));
 
-app.get('/', (_req, res) => { ok(res, null, 'API jalan'); });
+app.get('/', (_req, res) => {
+  ok(res, null, 'API jalan');
+});
 
 app.use('/auth', authRoutes);
 app.use('/kategori', kategoriRoutes);
@@ -31,4 +31,6 @@ app.use('/laporan', laporanRoutes);
 app.use((_req, _res, next) => next(new AppError(404, 'Endpoint tidak ditemukan')));
 app.use(errorHandler);
 
-app.listen(config.port, () => console.log(`Server jalan di port ${config.port}`));
+app.listen(config.port, () => {
+  console.log(`Server jalan di port ${config.port}`);
+});

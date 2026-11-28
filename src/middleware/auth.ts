@@ -5,7 +5,11 @@ import { config } from '../config';
 import { pool } from '../db';
 import { AppError, Role } from '../utils';
 
-export const authenticate = async (req: Request, _res: Response, next: NextFunction) => {
+export const authenticate = async (
+  req: Request,
+  _res: Response,
+  next: NextFunction
+) => {
   const header = req.headers.authorization;
   if (!header?.startsWith('Bearer ')) {
     return next(new AppError(401, 'Silakan login terlebih dahulu'));
@@ -13,14 +17,16 @@ export const authenticate = async (req: Request, _res: Response, next: NextFunct
 
   let id: number;
   try {
-    id = (jwt.verify(header.slice(7), config.jwtSecret) as { id: number }).id;
+    const payload = jwt.verify(header.slice(7), config.jwtSecret) as { id: number };
+    id = payload.id;
   } catch {
     return next(new AppError(401, 'Token tidak valid atau sudah kedaluwarsa'));
   }
 
   try {
     const [rows] = await pool.query<RowDataPacket[]>(
-      'SELECT id, role, is_active FROM users WHERE id = ?', [id]
+      'SELECT id, role, is_active FROM users WHERE id = ?',
+      [id]
     );
     if (rows.length === 0 || !rows[0].is_active) {
       return next(new AppError(401, 'Akun tidak ditemukan atau sudah dinonaktifkan'));
