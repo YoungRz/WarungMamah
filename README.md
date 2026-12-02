@@ -1,17 +1,29 @@
-# umkm_frontend
+---
 
-A new Flutter project.
+### 2. `frontend/README.md` (Khusus Branch `feature/ui`)
+```markdown
+# WarungMamah — Mobile App (Flutter)
 
-## Getting Started
+Aplikasi klien mobile berbasis **Flutter** untuk sistem manajemen dan pemesanan **WarungMamah**, mendukung multi-bahasa (ID/EN) dan tema terang/gelap (*warm theme*).
 
-This project is a starting point for a Flutter application.
+## Fitur per Role
+- **Pemilik (`pemilik`)**:
+  - CRUD katalog menu & unggah foto produk (`FormMenuScreen`, maks 5 MB).
+  - Kelola status pesanan, isi catatan pesanan (`catatan_karyawan`), dan hapus pesanan.
+  - Pantau statistik penjualan (`Hari Ini`, `Bulan Ini`, `Semua`) serta tambah catatan statistik manual.
+- **Karyawan (`karyawan`)**:
+  - Ubah status ketersediaan menu (`ready` / `habis`).
+  - Proses alur status pesanan (`pending` → `dimasak` → `siap` → `diantar` → `selesai` / `dibatalkan`), isi catatan pesanan, dan hapus pesanan.
+- **Pembeli (`pembeli`)**:
+  - Registrasi, login, dan kelola profil.
+  - Jelajah & cari menu berdasarkan kategori, buat pesanan, lihat rincian item bergambar, serta ajukan pembatalan beserta alasan saat pesanan berstatus `pending` atau `dimasak`.
 
-A few resources to get you started if this is your first Flutter project:
+## Teknologi
+- Flutter (Dart)
+- State Management: `provider` (`AuthProvider`, `MenuProvider`, `PesananProvider`, `LanguageProvider`, `ThemeProvider`)
+- HTTP Client & Media: `dio`, `image_picker`, `cached_network_image`
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Instalasi & Menjalankan Aplikasi
+1. Ambil seluruh dependensi Flutter:
+   ```bash
+   flutter pub get
