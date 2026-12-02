@@ -28,18 +28,27 @@ const checkoutSchema = z.object({
 
 const statusSchema = z.object({
   status: z.enum(['dimasak', 'siap', 'diantar', 'selesai', 'dibatalkan']),
+  catatan_karyawan: z.string().trim().max(500).optional().nullable(),
   alasan_batal: z.string().trim().min(3).max(255).optional(),
 }).refine((d) => d.status !== 'dibatalkan' || !!d.alasan_batal, {
   message: 'Alasan pembatalan wajib diisi',
   path: ['alasan_batal'],
 });
 
+const catatanKaryawanSchema = z.object({
+  catatan_karyawan: z.string().trim().max(500).nullable(),
+});
+
+const ajukanBatalSchema = z.object({
+  alasan_batal: z.string().trim().min(3, 'Alasan minimal 3 karakter').max(255),
+});
+
 // status berikutnya yang boleh, tergantung status sekarang dan tipe pesanan
 const statusBerikut = (tipe: string, status: string): string[] => {
   switch (status) {
     case 'pending': return ['dimasak', 'dibatalkan'];
-    case 'dimasak': return ['siap', 'dibatalkan'];
-    case 'siap': return [tipe === 'antar' ? 'diantar' : 'selesai'];
+    case 'dimasak': return ['siap', 'selesai', 'dibatalkan'];
+    case 'siap': return [tipe === 'antar' ? 'diantar' : 'selesai', 'dibatalkan'];
     case 'diantar': return ['selesai'];
     default: return [];
   }
@@ -51,7 +60,7 @@ const SELECT_PESANAN = `
   JOIN users pb ON pb.id = p.id_pembeli
   LEFT JOIN users kr ON kr.id = p.diproses_oleh`;
 
-// CHECKOUT (pembeli)
+// CHECKOUT (pembeli) -> langsung masuk status 'dimasak'
 router.post('/', authenticate, authorize('pembeli'), validate(checkoutSchema), asyncHandler(async (req, res) => {
   const d = req.body as z.infer<typeof checkoutSchema>;
 
@@ -73,15 +82,17 @@ router.post('/', authenticate, authorize('pembeli'), validate(checkoutSchema), a
       total += Number(m.harga) * it.jumlah;
     }
 
+    const statusAwal = 'dimasak';
     const [p] = await conn.query<ResultSetHeader>(
-      `INSERT INTO pesanan (id_pembeli, tipe_pesanan, nomor_meja, alamat_antar, total_harga)
-       VALUES (?,?,?,?,?)`,
+      `INSERT INTO pesanan (id_pembeli, tipe_pesanan, nomor_meja, alamat_antar, total_harga, status)
+       VALUES (?,?,?,?,?,?)`,
       [
         req.user!.id,
         d.tipe_pesanan,
         d.tipe_pesanan === 'makan_di_tempat' ? d.nomor_meja : null,
         d.tipe_pesanan === 'antar' ? d.alamat_antar : null,
         Math.round(total * 100) / 100,
+        statusAwal,
       ]
     );
 
@@ -93,7 +104,12 @@ router.post('/', authenticate, authorize('pembeli'), validate(checkoutSchema), a
     }
 
     await conn.commit();
-    ok(res, { id_pesanan: p.insertId, total_harga: Math.round(total * 100) / 100 }, 'Pesanan berhasil dibuat', 201);
+    ok(
+      res,
+      { id_pesanan: p.insertId, status: statusAwal, total_harga: Math.round(total * 100) / 100 },
+      'Pesanan berhasil dibuat dan sedang dimasak',
+      201
+    );
   } catch (err) {
     await conn.rollback();
     throw err;
@@ -102,7 +118,7 @@ router.post('/', authenticate, authorize('pembeli'), validate(checkoutSchema), a
   }
 }));
 
-// LIST: pembeli cuma miliknya, pemilik dan karyawan semua. Filter: ?status=&tanggal=YYYY-MM-DD
+// LIST: pembeli cuma miliknya, pemilik dan karyawan semua + item & gambar menu
 router.get('/', authenticate, asyncHandler(async (req, res) => {
   const { id, role } = req.user!;
   const where: string[] = [];
@@ -121,7 +137,35 @@ router.get('/', authenticate, asyncHandler(async (req, res) => {
     `${SELECT_PESANAN} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY p.created_at DESC`,
     params
   );
-  ok(res, rows);
+
+  if (rows.length === 0) {
+    ok(res, []);
+    return;
+  }
+
+  const pesananIds = rows.map((r) => r.id_pesanan as number);
+  const [detailRows] = await pool.query<RowDataPacket[]>(
+    `SELECT d.*, m.nama_menu, m.gambar
+     FROM detail_pesanan d
+     JOIN menu m ON m.id_menu = d.id_menu
+     WHERE d.id_pesanan IN (?)`,
+    [pesananIds]
+  );
+
+  const itemsByPesanan = new Map<number, RowDataPacket[]>();
+  for (const item of detailRows) {
+    const pid = item.id_pesanan as number;
+    const list = itemsByPesanan.get(pid) ?? [];
+    list.push(item);
+    itemsByPesanan.set(pid, list);
+  }
+
+  const enriched = rows.map((r) => ({
+    ...r,
+    items: itemsByPesanan.get(r.id_pesanan as number) ?? [],
+  }));
+
+  ok(res, enriched);
 }));
 
 router.get('/:id', authenticate, asyncHandler(async (req, res) => {
@@ -143,10 +187,10 @@ router.get('/:id', authenticate, asyncHandler(async (req, res) => {
   ok(res, { ...p, items });
 }));
 
-// KARYAWAN / PEMILIK ubah status
+// KARYAWAN / PEMILIK ubah status + catatan/deskripsi
 router.patch('/:id/status', authenticate, authorize('karyawan', 'pemilik'), validate(statusSchema), asyncHandler(async (req, res) => {
   const id = Number(req.params.id);
-  const { status: statusBaru, alasan_batal } = req.body;
+  const { status: statusBaru, catatan_karyawan, alasan_batal } = req.body;
 
   const [rows] = await pool.query<RowDataPacket[]>(
     'SELECT status, tipe_pesanan FROM pesanan WHERE id_pesanan = ?', [id]
@@ -158,28 +202,65 @@ router.patch('/:id/status', authenticate, authorize('karyawan', 'pemilik'), vali
     throw new AppError(400, `Status tidak bisa diubah dari ${statusLama} ke ${statusBaru}`);
   }
 
-  // WHERE status = statusLama: kalo dua orang klik bareng, cuma satu yang lolos
   const [r] = await pool.query<ResultSetHeader>(
-    `UPDATE pesanan SET status = ?, diproses_oleh = ?, alasan_batal = ?
+    `UPDATE pesanan
+     SET status = ?, diproses_oleh = ?, catatan_karyawan = COALESCE(?, catatan_karyawan), alasan_batal = ?
      WHERE id_pesanan = ? AND status = ?`,
-    [statusBaru, req.user!.id, alasan_batal ?? null, id, statusLama]
+    [statusBaru, req.user!.id, catatan_karyawan ?? null, alasan_batal ?? null, id, statusLama]
   );
   if (r.affectedRows === 0) throw new AppError(409, 'Status pesanan baru saja berubah, muat ulang dulu');
 
   ok(res, null, `Status pesanan menjadi ${statusBaru}`);
 }));
 
-// PEMBELI batalin, cuma pas pending
-router.patch('/:id/batal', authenticate, authorize('pembeli'), asyncHandler(async (req, res) => {
+// KARYAWAN / PEMILIK update deskripsi/catatan pesanan
+router.patch('/:id/catatan', authenticate, authorize('karyawan', 'pemilik'), validate(catatanKaryawanSchema), asyncHandler(async (req, res) => {
+  const id = Number(req.params.id);
+  const { catatan_karyawan } = req.body;
+
   const [r] = await pool.query<ResultSetHeader>(
-    `UPDATE pesanan SET status = 'dibatalkan', alasan_batal = 'Dibatalkan pembeli'
-     WHERE id_pesanan = ? AND id_pembeli = ? AND status = 'pending'`,
-    [Number(req.params.id), req.user!.id]
+    `UPDATE pesanan SET catatan_karyawan = ?, diproses_oleh = ? WHERE id_pesanan = ?`,
+    [catatan_karyawan, req.user!.id, id]
+  );
+  if (r.affectedRows === 0) throw new AppError(404, 'Pesanan tidak ditemukan');
+
+  ok(res, null, 'Catatan pesanan berhasil diperbarui');
+}));
+
+// PEMBELI ajukan pembatalan saat pesanan masih pending / dimasak
+router.patch('/:id/batal', authenticate, authorize('pembeli'), validate(ajukanBatalSchema), asyncHandler(async (req, res) => {
+  const { alasan_batal } = req.body as z.infer<typeof ajukanBatalSchema>;
+  const [r] = await pool.query<ResultSetHeader>(
+    `UPDATE pesanan
+     SET alasan_batal = ?
+     WHERE id_pesanan = ? AND id_pembeli = ? AND status IN ('pending', 'dimasak')`,
+    [`[Pengajuan Batal Pembeli] ${alasan_batal}`, Number(req.params.id), req.user!.id]
   );
   if (r.affectedRows === 0) {
-    throw new AppError(400, 'Pesanan tidak ditemukan atau sudah tidak bisa dibatalkan');
+    throw new AppError(400, 'Pesanan tidak ditemukan atau sudah tidak bisa diajukan pembatalan');
   }
-  ok(res, null, 'Pesanan dibatalkan');
+  ok(res, null, 'Pengajuan pembatalan berhasil dikirim');
+}));
+
+// KARYAWAN / PEMILIK hapus pesanan
+router.delete('/:id', authenticate, authorize('karyawan', 'pemilik'), asyncHandler(async (req, res) => {
+  const id = Number(req.params.id);
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    await conn.query('DELETE FROM detail_pesanan WHERE id_pesanan = ?', [id]);
+    const [r] = await conn.query<ResultSetHeader>('DELETE FROM pesanan WHERE id_pesanan = ?', [id]);
+    if (r.affectedRows === 0) {
+      throw new AppError(404, 'Pesanan tidak ditemukan');
+    }
+    await conn.commit();
+    ok(res, null, 'Pesanan berhasil dihapus');
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
 }));
 
 export default router;
