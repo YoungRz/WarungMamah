@@ -26,8 +26,7 @@ async function pastikanTabelStatistikManual() {
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       INDEX idx_catatan_statistik_created_at (created_at),
       INDEX idx_catatan_statistik_menu (id_menu),
-      CONSTRAINT fk_catatan_statistik_menu FOREIGN KEY (id_menu) REFERENCES menu(id_menu),
-      CONSTRAINT fk_catatan_statistik_user FOREIGN KEY (dibuat_oleh) REFERENCES users(id)
+      CONSTRAINT fk_catatan_statistik_menu FOREIGN KEY (id_menu) REFERENCES menu(id_menu)
     )
   `);
 }
@@ -52,7 +51,8 @@ router.post(
 
     const hargaSatuan = Number(menuRows[0].harga);
     const rawUser = (req as any).user;
-    const userId = rawUser?.id ?? rawUser?.id_user ?? null;
+    const parsedUserId = Number(rawUser?.id ?? rawUser?.id_user ?? rawUser?.userId);
+    const userId = Number.isInteger(parsedUserId) && parsedUserId > 0 ? parsedUserId : null;
 
     const [insertRes] = await pool.query<ResultSetHeader>(
       `INSERT INTO catatan_statistik (id_menu, dibuat_oleh, jumlah_terjual, harga_satuan, catatan)

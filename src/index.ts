@@ -27,8 +27,8 @@ app.use('/kategori', kategoriRoutes);
 app.use('/menu', menuRoutes);
 app.use('/pesanan', pesananRoutes);
 app.use('/users', usersRoutes);
-app.use('/laporan', laporanRoutes);
 app.use('/laporan/statistik', statistikRoutes);
+app.use('/laporan', laporanRoutes);
 
 app.use((_req, _res, next) => next(new AppError(404, 'Endpoint tidak ditemukan')));
 app.use(errorHandler);
