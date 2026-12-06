@@ -14,6 +14,7 @@ try {
     fs.mkdirSync(UPLOAD_DIR, { recursive: true });
   }
 } catch {
+  // Abaikan jika gagal membuat folder saat startup
 }
 
 const storage = multer.diskStorage({
@@ -23,6 +24,7 @@ const storage = multer.diskStorage({
         fs.mkdirSync(UPLOAD_DIR, { recursive: true });
       }
     } catch {
+      // Fallback ke os.tmpdir() di Vercel
     }
     cb(null, UPLOAD_DIR);
   },
@@ -51,5 +53,6 @@ export function hapusFile(fileOrPath?: string | null): void {
       fs.unlinkSync(targetPath);
     }
   } catch {
+    // Abaikan jika file sudah tidak ada
   }
 }
