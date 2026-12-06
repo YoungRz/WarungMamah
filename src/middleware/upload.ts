@@ -1,32 +1,26 @@
-import multer from 'multer';
-import path from 'path';
 import fs from 'fs';
-import crypto from 'crypto';
-import { AppError } from '../utils';
+import os from 'os';
+import path from 'path';
+import multer from 'multer';
 
-export const UPLOAD_DIR = path.join(process.cwd(), 'uploads');
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+const isVercel = Boolean(process.env.VERCEL);
+export const uploadDir = isVercel
+  ? path.join(os.tmpdir(), 'uploads')
+  : path.join(process.cwd(), 'uploads');
 
-const ekstensi: Record<string, string> = {
-  'image/jpeg': '.jpg',
-  'image/png': '.png',
-  'image/webp': '.webp',
-};
+if (!fs.existsSync(uploadDir)) {
+  fs.mkdirSync(uploadDir, { recursive: true });
+}
 
-export const upload = multer({
-  storage: multer.diskStorage({
-    destination: UPLOAD_DIR,
-    // nama file dibikin sendiri, nama asli dari user gak dipake
-    filename: (_req, file, cb) =>
-      cb(null, `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ekstensi[file.mimetype]}`),
-  }),
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
-  fileFilter: (_req, file, cb) =>
-    ekstensi[file.mimetype]
-      ? cb(null, true)
-      : cb(new AppError(400, 'File harus berupa gambar JPG, PNG, atau WEBP')),
+const storage = multer.diskStorage({
+  destination: (_req, _file, cb) => {
+    cb(null, uploadDir);
+  },
+  filename: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const uniqueName = `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`;
+    cb(null, uniqueName);
+  },
 });
 
-export const hapusFile = (nama?: string | null) => {
-  if (nama) fs.unlink(path.join(UPLOAD_DIR, nama), () => {});
-};
+export const upload = multer({ storage });

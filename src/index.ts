@@ -10,6 +10,7 @@ import menuRoutes from './routes/menu';
 import pesananRoutes from './routes/pesanan';
 import usersRoutes from './routes/users';
 import laporanRoutes from './routes/laporan';
+import statistikRoutes from './routes/statistik';
 
 const app = express();
 
@@ -27,6 +28,7 @@ app.use('/menu', menuRoutes);
 app.use('/pesanan', pesananRoutes);
 app.use('/users', usersRoutes);
 app.use('/laporan', laporanRoutes);
+app.use('/laporan/statistik', statistikRoutes);
 
 app.use((_req, _res, next) => next(new AppError(404, 'Endpoint tidak ditemukan')));
 app.use(errorHandler);

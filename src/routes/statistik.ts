@@ -11,21 +11,23 @@ const router = Router();
 const tambahStatistikSchema = z.object({
   id_menu: z.coerce.number().int().positive(),
   jumlah_terjual: z.coerce.number().int().positive(),
-  catatan: z.string().trim().max(255).optional(),
+  catatan: z.string().trim().max(255).optional().nullable(),
 });
 
 async function pastikanTabelStatistikManual() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS catatan_statistik (
-      id INT AUTO_INCREMENT PRIMARY KEY,
+      id_statistik INT AUTO_INCREMENT PRIMARY KEY,
       id_menu INT NOT NULL,
+      dibuat_oleh INT NULL,
       jumlah_terjual INT NOT NULL,
       harga_satuan DECIMAL(12,2) NOT NULL,
       catatan VARCHAR(255) NULL,
-      dibuat_oleh INT NULL,
-      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       INDEX idx_catatan_statistik_created_at (created_at),
-      INDEX idx_catatan_statistik_menu (id_menu)
+      INDEX idx_catatan_statistik_menu (id_menu),
+      CONSTRAINT fk_catatan_statistik_menu FOREIGN KEY (id_menu) REFERENCES menu(id_menu),
+      CONSTRAINT fk_catatan_statistik_user FOREIGN KEY (dibuat_oleh) REFERENCES users(id)
     )
   `);
 }
@@ -40,7 +42,7 @@ router.post(
 
     const { id_menu, jumlah_terjual, catatan } = req.body;
     const [menuRows] = await pool.query<RowDataPacket[]>(
-      'SELECT id, harga FROM menu WHERE id = ?',
+      'SELECT id_menu, harga FROM menu WHERE id_menu = ?',
       [id_menu]
     );
 
@@ -52,19 +54,20 @@ router.post(
     const userId = (req as any).user?.id ?? null;
 
     const [insertRes] = await pool.query<ResultSetHeader>(
-      `INSERT INTO catatan_statistik (id_menu, jumlah_terjual, harga_satuan, catatan, dibuat_oleh)
+      `INSERT INTO catatan_statistik (id_menu, dibuat_oleh, jumlah_terjual, harga_satuan, catatan)
        VALUES (?, ?, ?, ?, ?)`,
-      [id_menu, jumlah_terjual, hargaSatuan, catatan || null, userId]
+      [id_menu, userId, jumlah_terjual, hargaSatuan, catatan || null]
     );
 
     ok(
       res,
       {
-        id: insertRes.insertId,
+        id_statistik: insertRes.insertId,
         id_menu,
         jumlah_terjual,
         harga_satuan: hargaSatuan,
         pendapatan: jumlah_terjual * hargaSatuan,
+        catatan: catatan || null,
       },
       'Data statistik berhasil ditambahkan',
       201
@@ -74,6 +77,8 @@ router.post(
 
 router.get(
   '/',
+  authenticate,
+  authorize('pemilik'),
   asyncHandler(async (req, res) => {
     await pastikanTabelStatistikManual();
 
@@ -93,11 +98,11 @@ router.get(
 
     const [ringkasanPesananRows] = await pool.query<RowDataPacket[]>(`
       SELECT
-        COUNT(DISTINCT p.id) AS total_transaksi,
+        COUNT(DISTINCT p.id_pesanan) AS total_transaksi,
         COALESCE(SUM(dp.jumlah), 0) AS total_item_terjual,
         COALESCE(SUM(dp.jumlah * dp.harga_satuan), 0) AS total_omzet
       FROM pesanan p
-      JOIN detail_pesanan dp ON dp.id_pesanan = p.id
+      JOIN detail_pesanan dp ON dp.id_pesanan = p.id_pesanan
       WHERE p.status = 'selesai' ${filterPesanan}
     `);
 
@@ -112,7 +117,7 @@ router.get(
 
     const [menuRows] = await pool.query<RowDataPacket[]>(`
       SELECT
-        m.id AS id_menu,
+        m.id_menu,
         m.nama_menu,
         COALESCE(SUM(gabungan.jumlah_terjual), 0) AS jumlah_terjual,
         COALESCE(SUM(gabungan.pendapatan), 0) AS pendapatan
@@ -122,7 +127,7 @@ router.get(
           dp.jumlah AS jumlah_terjual,
           (dp.jumlah * dp.harga_satuan) AS pendapatan
         FROM detail_pesanan dp
-        JOIN pesanan p ON p.id = dp.id_pesanan
+        JOIN pesanan p ON p.id_pesanan = dp.id_pesanan
         WHERE p.status = 'selesai' ${filterPesanan}
 
         UNION ALL
@@ -134,8 +139,8 @@ router.get(
         FROM catatan_statistik cs
         ${filterManual}
       ) gabungan
-      JOIN menu m ON m.id = gabungan.id_menu
-      GROUP BY m.id, m.nama_menu
+      JOIN menu m ON m.id_menu = gabungan.id_menu
+      GROUP BY m.id_menu, m.nama_menu
       ORDER BY jumlah_terjual DESC, pendapatan DESC
     `);
 
