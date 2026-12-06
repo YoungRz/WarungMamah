@@ -18,10 +18,39 @@ const menuSchema = z.object({
   is_tersedia: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
 });
 
+function hapusFileAman(namaFile?: string | null) {
+  if (!namaFile) return;
+  try {
+    hapusFile(namaFile);
+  } catch {
+    // Abaikan jika file sudah terhapus atau tidak ada di /tmp/uploads
+  }
+}
+
+function bangunGambarUrl(req: Request, gambar?: string | null): string | null {
+  const raw = (gambar ?? '').trim();
+  if (!raw) return null;
+  if (raw.startsWith('http://') || raw.startsWith('https://')) {
+    return raw;
+  }
+
+  const forwardedProto = req.header('x-forwarded-proto')?.split(',')[0]?.trim();
+  const protocol = forwardedProto || (process.env.VERCEL ? 'https' : req.protocol);
+  const host = req.get('host');
+  if (!host) return null;
+
+  let cleanPath = raw.startsWith('/') ? raw : `/${raw}`;
+  if (!cleanPath.startsWith('/uploads/')) {
+    cleanPath = `/uploads${cleanPath}`;
+  }
+
+  return `${protocol}://${host}${cleanPath}`;
+}
+
 const format = (req: Request, row: RowDataPacket) => ({
   ...row,
   is_tersedia: !!row.is_tersedia,
-  gambar_url: row.gambar ? `${req.protocol}://${req.get('host')}/uploads/${row.gambar}` : null,
+  gambar_url: bangunGambarUrl(req, row.gambar),
 });
 
 const SELECT_MENU = `
@@ -64,7 +93,7 @@ router.post('/', authenticate, authorize('pemilik'), upload.single('gambar'), as
     );
     ok(res, { id_menu: r.insertId }, 'Menu berhasil ditambahkan', 201);
   } catch (err) {
-    hapusFile(req.file?.filename);
+    hapusFileAman(req.file?.filename);
     throw err;
   }
 }));
@@ -83,10 +112,10 @@ router.put('/:id', authenticate, authorize('pemilik'), upload.single('gambar'), 
       [d.id_kategori, d.nama_menu, d.deskripsi ?? null, d.harga, d.is_tersedia,
        req.file?.filename ?? rows[0].gambar, id]
     );
-    if (req.file) hapusFile(rows[0].gambar);
+    if (req.file) hapusFileAman(rows[0].gambar);
     ok(res, null, 'Menu berhasil diperbarui');
   } catch (err) {
-    hapusFile(req.file?.filename);
+    hapusFileAman(req.file?.filename);
     throw err;
   }
 }));
@@ -110,7 +139,7 @@ router.delete('/:id', authenticate, authorize('pemilik'), asyncHandler(async (re
 
   // menu yang pernah dipesan gagal di sini (409). Tandai habis aja.
   await pool.query('DELETE FROM menu WHERE id_menu = ?', [id]);
-  hapusFile(rows[0].gambar);
+  hapusFileAman(rows[0].gambar);
   ok(res, null, 'Menu berhasil dihapus');
 }));
 

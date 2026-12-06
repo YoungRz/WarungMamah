@@ -35,3 +35,21 @@ const storage = multer.diskStorage({
 });
 
 export const upload = multer({ storage });
+
+export function hapusFile(fileOrPath?: string | null): void {
+  const raw = (fileOrPath ?? '').trim();
+  if (!raw || raw.startsWith('http://') || raw.startsWith('https://')) {
+    return;
+  }
+
+  const fileName = path.basename(raw);
+  if (!fileName) return;
+
+  const targetPath = path.join(UPLOAD_DIR, fileName);
+  try {
+    if (fs.existsSync(targetPath)) {
+      fs.unlinkSync(targetPath);
+    }
+  } catch {
+  }
+}
