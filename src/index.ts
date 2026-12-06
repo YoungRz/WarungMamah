@@ -33,6 +33,10 @@ app.use('/laporan', laporanRoutes);
 app.use((_req, _res, next) => next(new AppError(404, 'Endpoint tidak ditemukan')));
 app.use(errorHandler);
 
-app.listen(config.port, () => {
-  console.log(`Server jalan di port ${config.port}`);
-});
+if (!process.env.VERCEL) {
+  app.listen(config.port, () => {
+    console.log(`Server jalan di port ${config.port}`);
+  });
+}
+
+export default app;
