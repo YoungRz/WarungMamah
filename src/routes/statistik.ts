@@ -51,7 +51,8 @@ router.post(
     }
 
     const hargaSatuan = Number(menuRows[0].harga);
-    const userId = (req as any).user?.id ?? null;
+    const rawUser = (req as any).user;
+    const userId = rawUser?.id ?? rawUser?.id_user ?? null;
 
     const [insertRes] = await pool.query<ResultSetHeader>(
       `INSERT INTO catatan_statistik (id_menu, dibuat_oleh, jumlah_terjual, harga_satuan, catatan)
