@@ -16,7 +16,14 @@ const app = express();
 
 app.use(cors());
 app.use(express.json());
-app.use('/uploads', express.static(UPLOAD_DIR));
+app.use(express.urlencoded({ extended: true }));
+app.use(
+  '/uploads',
+  express.static(UPLOAD_DIR, {
+    maxAge: '1h',
+    fallthrough: true,
+  })
+);
 
 app.get('/', (_req, res) => {
   ok(res, null, 'API jalan');
