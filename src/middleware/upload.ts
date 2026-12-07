@@ -53,6 +53,5 @@ export function hapusFile(fileOrPath?: string | null): void {
       fs.unlinkSync(targetPath);
     }
   } catch {
-    // Abaikan jika file sudah tidak ada
   }
 }
